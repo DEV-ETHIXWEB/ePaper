@@ -22,15 +22,22 @@ export async function GET() {
     checks.database = `ok (${row.n} publications)`;
   } catch (err) {
     ok = false;
-    checks.database = err instanceof Error ? err.message : "failed";
+    console.error("health: database", err);
+    checks.database = "failed";
   }
 
   try {
-    await storage().put("health/.probe", Buffer.from("ok"), "text/plain");
+    // Read, not write, on every hit: the endpoint is public. The probe is
+    // written only when missing, so a fresh or unmounted store is still caught.
+    const store = storage();
+    if (!(await store.exists("health/.probe"))) {
+      await store.put("health/.probe", Buffer.from("ok"), "text/plain");
+    }
     checks.storage = "ok";
   } catch (err) {
     ok = false;
-    checks.storage = err instanceof Error ? err.message : "failed";
+    console.error("health: storage", err);
+    checks.storage = "failed";
   }
 
   return NextResponse.json({ ok, checks }, { status: ok ? 200 : 503 });

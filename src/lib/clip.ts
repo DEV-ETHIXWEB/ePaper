@@ -16,6 +16,21 @@ export interface ClipRect {
 }
 
 export class ClipError extends Error {}
+export class ClipLimitError extends ClipError {}
+
+/**
+ * New clip images per hour across all readers. Each one is a file and a row
+ * that stay forever, so this bounds how fast anyone can fill the disk however
+ * many addresses they use. Repeat selections reuse an existing clip and do not
+ * count.
+ */
+const NEW_CLIPS_PER_HOUR = 500;
+const HOUR_MS = 60 * 60_000;
+let newClips = { n: 0, resetAt: 0 };
+
+/** Clip edges snap outwards to a grid of 1% of the page, so selections that
+ *  differ by a few pixels share one stored clip instead of each making one. */
+const GRID = 100;
 
 /** Four decimals is sub-pixel on a 1700px page, and makes the dedup lookup an
  *  exact match rather than a range scan. */
@@ -56,12 +71,30 @@ export async function createPageClip(
     throw new ClipError("Selection is too small to share");
   }
 
+  // Snap outwards so the snapped box still covers everything selected. The
+  // epsilon stops float noise (0.29 * 100 = 28.999...) pushing an edge a cell.
+  const left0 = Math.max(0, Math.floor(r.x * GRID + 1e-6));
+  const top0 = Math.max(0, Math.floor(r.y * GRID + 1e-6));
+  const right0 = Math.min(GRID, Math.ceil((r.x + r.w) * GRID - 1e-6));
+  const bottom0 = Math.min(GRID, Math.ceil((r.y + r.h) * GRID - 1e-6));
+  r.x = round4(left0 / GRID);
+  r.y = round4(top0 / GRID);
+  r.w = round4((right0 - left0) / GRID);
+  r.h = round4((bottom0 - top0) / GRID);
+
   const store = storage();
 
   const existing = findClipByRect(pageId, r);
   if (existing?.storage_key) {
     return { id: existing.id, url: store.url(existing.storage_key) };
   }
+
+  const now = Date.now();
+  if (newClips.resetAt <= now) newClips = { n: 0, resetAt: now + HOUR_MS };
+  if (newClips.n >= NEW_CLIPS_PER_HOUR) {
+    throw new ClipLimitError("Too many clips right now. Try again later.");
+  }
+  newClips.n += 1;
 
   const source = await store.get(`${page.storage_prefix}/full.webp`);
   const meta = await sharp(source).metadata();

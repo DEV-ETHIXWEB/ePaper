@@ -31,9 +31,13 @@ export default function LoginForm() {
         return;
       }
       // Only internal destinations: a crafted link must not be able to bounce
-      // someone off-site immediately after they sign in.
+      // someone off-site immediately after they sign in. One leading slash and
+      // no backslash or control characters: browsers read "/\evil.com" as
+      // "//evil.com".
       const next = params.get("next");
-      router.push(next?.startsWith("/") && !next.startsWith("//") ? next : "/admin/");
+      const safe =
+        next && /^\/(?![\/\\])/.test(next) && !/[\\\u0000-\u001f\u007f]/.test(next);
+      router.push(safe ? next : "/admin/");
       router.refresh();
     } catch {
       setError("ਨੈੱਟਵਰਕ ਦੀ ਸਮੱਸਿਆ। ਦੁਬਾਰਾ ਕੋਸ਼ਿਸ਼ ਕਰੋ।");

@@ -29,7 +29,8 @@ Check it came up:
 curl -s localhost:3000/api/health | jq
 ```
 
-That endpoint touches the database and writes a probe object, so it fails if
+That endpoint touches the database and checks for a probe object (writing it
+only when missing), so it fails if
 the data volume is missing. A process that is up but serving an empty archive
 is worse than one that is down, which is why it is not a bare 200.
 
@@ -44,6 +45,13 @@ is worse than one that is down, which is why it is not a bare 200.
 | `STORAGE_DRIVER` | no | `local` (default) or `s3` |
 | `S3_*` | if s3 | Endpoint, region, bucket, key id, secret |
 | `STORAGE_PUBLIC_URL` | if s3 | CDN or bucket URL pages are served from |
+| `CLIENT_IP_HEADER` | no | Header holding the visitor IP when a CDN sets one (e.g. `cf-connecting-ip`). Unset: the last `X-Forwarded-For` hop is used |
+
+Rate limits on sign-in and clipping key on the client IP from
+`src/lib/client-ip.ts`. Put a reverse proxy (nginx or Caddy) in front that
+appends the real address to `X-Forwarded-For`, and publish the container on
+`127.0.0.1:3000:3000` so the proxy is the only way in; otherwise a client can
+forge its address and only the global caps hold.
 
 ## Storage: local disk or S3
 

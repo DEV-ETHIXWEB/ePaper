@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import { ClipError, createPageClip } from "@/lib/clip";
+import { ClipError, ClipLimitError, createPageClip } from "@/lib/clip";
+import { clientIp } from "@/lib/client-ip";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,9 @@ const hits = new Map<string, { n: number; resetAt: number }>();
 
 function limited(ip: string): boolean {
   const now = Date.now();
+  if (hits.size > 1000) {
+    for (const [k, v] of hits) if (v.resetAt <= now) hits.delete(k);
+  }
   const rec = hits.get(ip);
   if (!rec || rec.resetAt <= now) {
     hits.set(ip, { n: 1, resetAt: now + WINDOW_MS });
@@ -24,7 +28,7 @@ function limited(ip: string): boolean {
 }
 
 export async function POST(request: Request) {
-  const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
+  const ip = clientIp(request);
   if (limited(ip)) {
     return NextResponse.json({ error: "Too many clips. Try again shortly." }, { status: 429 });
   }
@@ -48,6 +52,9 @@ export async function POST(request: Request) {
     const clip = await createPageClip(pageId, { x: x!, y: y!, w: w!, h: h! });
     return NextResponse.json(clip);
   } catch (err) {
+    if (err instanceof ClipLimitError) {
+      return NextResponse.json({ error: err.message }, { status: 429 });
+    }
     if (err instanceof ClipError) {
       return NextResponse.json({ error: err.message }, { status: 400 });
     }
